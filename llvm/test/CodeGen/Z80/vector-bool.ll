@@ -3,8 +3,9 @@
 ; RUN: llc -mtriple=sm83 -O1 -verify-machineinstrs < %s -o /dev/null
 ; RUN: llc -mtriple=z80 -O1 -verify-machineinstrs < %s | FileCheck %s
 
-; Bool vector elements are packed bits: bit casts merge and unmerge s1 pieces
-; with shifts, and loads and stores access the vector as one integer.
+; Vector elements narrower than a byte are packed bits: bit casts merge and
+; unmerge the pieces with shifts, and loads and stores access the vector as one
+; integer.
 
 ; Merging the elements into a byte shifts each one into place.
 ; CHECK-LABEL: pack:
@@ -104,4 +105,69 @@ define void @insert_dyn(ptr %p, i16 %i, i1 %x) {
 define i1 @reduce_or4(<4 x i1> %v) {
   %r = call i1 @llvm.vector.reduce.or.v4i1(<4 x i1> %v)
   ret i1 %r
+}
+
+; Other elements narrower than a byte are packed bits too, and load as one
+; integer.
+; CHECK-LABEL: extract_i4:
+; CHECK:       ld a,(hl)
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  and 15
+; CHECK-NEXT:  ret
+define i4 @extract_i4(ptr %p) {
+  %v = load <2 x i4>, ptr %p, align 1
+  %e = extractelement <2 x i4> %v, i16 1
+  ret i4 %e
+}
+
+; CHECK-LABEL: insert_i4:
+; CHECK:       ld a,(hl)
+; CHECK:       or c
+; CHECK-NEXT:  ld (hl),a
+define void @insert_i4(ptr %p, i4 %x) {
+  %v = load <2 x i4>, ptr %p, align 1
+  %w = insertelement <2 x i4> %v, i4 %x, i16 0
+  store <2 x i4> %w, ptr %p, align 1
+  ret void
+}
+
+; CHECK-LABEL: extract_i2:
+; CHECK:       ld a,(hl)
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  rlca
+; CHECK-NEXT:  and 3
+; CHECK-NEXT:  ret
+define i2 @extract_i2(ptr %p) {
+  %v = load <4 x i2>, ptr %p, align 1
+  %e = extractelement <4 x i2> %v, i16 3
+  ret i2 %e
+}
+
+; Two 12-bit elements load as three bytes.
+; CHECK-LABEL: load_i12:
+; CHECK:       ld e,(hl)
+; CHECK-NEXT:  inc hl
+; CHECK-NEXT:  ld d,(hl)
+; CHECK-NEXT:  inc hl
+; CHECK-NEXT:  ld a,(hl)
+; CHECK-NEXT:  ld l,a
+; CHECK-NEXT:  ret
+define i24 @load_i12(ptr %p) {
+  %v = load <2 x i12>, ptr %p, align 1
+  %r = bitcast <2 x i12> %v to i24
+  ret i24 %r
+}
+
+; Byte-sized elements still load one by one.
+; CHECK-LABEL: extract_i8:
+; CHECK:       inc hl
+; CHECK-NEXT:  ld a,(hl)
+; CHECK-NEXT:  ret
+define i8 @extract_i8(ptr %p) {
+  %v = load <2 x i8>, ptr %p, align 1
+  %e = extractelement <2 x i8> %v, i16 1
+  ret i8 %e
 }

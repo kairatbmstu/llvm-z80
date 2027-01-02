@@ -493,15 +493,18 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI) {
   // i24, i48:       lower (split into power-of-2 parts)
   // i32, i64, i128: narrow (split into i16 parts)
   // extending G_LOAD, truncating G_STORE: narrow (to the memory type)
-  // <N x i1>:       bitcast (to iN, since the elements are packed bits)
+  // <N x iM>, M % 8 != 0: bitcast (to one integer)
   getActionDefinitionsBuilder({G_LOAD, G_STORE})
       .legalForTypesWithMemDesc(
           {{S8, P0, S8, 1}, {S16, P0, S16, 1}, {P0, P0, P0, 1}})
-      .bitcastIf(LegalityPredicates::elementTypeIs(0, S1),
-                 [](const LegalityQuery &Q) {
-                   return std::pair(0u,
-                                    LLT::scalar(Q.Types[0].getSizeInBits()));
-                 })
+      .bitcastIf(
+          [](const LegalityQuery &Q) {
+            return Q.Types[0].isVector() &&
+                   !Q.Types[0].getElementType().isByteSized();
+          },
+          [](const LegalityQuery &Q) {
+            return std::pair(0u, LLT::scalar(Q.Types[0].getSizeInBits()));
+          })
       .scalarize(0)
       .lowerIfMemSizeNotByteSizePow2()
       .narrowScalarIf(
